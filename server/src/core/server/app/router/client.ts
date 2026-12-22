@@ -21,10 +21,12 @@ import {
   TenantCoralRequest,
 } from "coral-server/types/express";
 
+import { Entrypoint } from "../helpers/entrypoints";
 import ManifestLoader, {
   createManifestLoader,
   EntrypointLoader,
 } from "../helpers/manifestLoader";
+import { resolveAuthOpenerOrigin } from "../helpers/resolveAuthOpenerOrigin";
 
 export interface ClientTargetHandlerOptions {
   /**
@@ -99,6 +101,12 @@ export interface ClientTargetHandlerOptions {
    * templateVariables are variables to be passed into the template.
    */
   templateVariables?: Record<string, any>;
+
+  /**
+   * includeAuthOpenerOrigin when true validates the popup opener origin and
+   * exposes it on static config for the auth bundle.
+   */
+  includeAuthOpenerOrigin?: boolean;
 }
 
 function createClientTargetRouter(options: ClientTargetHandlerOptions) {
@@ -138,12 +146,25 @@ interface MountClientRouteOptions {
 }
 
 /** populate static config with request dependend data */
-const populateStaticConfig = (staticConfig: StaticConfig, req: Request) => {
+const populateStaticConfig = async (
+  staticConfig: StaticConfig,
+  req: Request,
+  options: Partial<
+    Pick<
+      ClientTargetHandlerOptions,
+      "mongo" | "config" | "includeAuthOpenerOrigin"
+    >
+  > = {}
+): Promise<StaticConfig> => {
   const featureFlags =
     req.coral.tenant?.featureFlags?.filter(validFeatureFlagsFilter(req.user)) ||
     [];
   const flattenReplies = req.coral.tenant?.flattenReplies || false;
   const dsaFeaturesEnabled = req.coral.tenant?.dsa?.enabled ?? false;
+  const authOpenerOrigin =
+    options.includeAuthOpenerOrigin && options.mongo && options.config
+      ? await resolveAuthOpenerOrigin(req, options.mongo, options.config)
+      : undefined;
 
   return {
     ...staticConfig,
@@ -151,6 +172,7 @@ const populateStaticConfig = (staticConfig: StaticConfig, req: Request) => {
     tenantDomain: req.coral.tenant?.domain,
     flattenReplies,
     dsaFeaturesEnabled,
+    authOpenerOrigin,
   };
 };
 
@@ -164,6 +186,8 @@ const clientHandler =
     template: viewTemplate = "client",
     templateVariables = {},
     config,
+    mongo,
+    includeAuthOpenerOrigin,
   }: ClientTargetHandlerOptions): RequestHandler =>
   async (req, res, next) => {
     // Grab the locale code from the tenant configuration, if available.
@@ -180,7 +204,13 @@ const clientHandler =
       rootURL = `${req.protocol}://${req.coral.tenant?.domain}:${port}`;
     }
 
-    const entrypoint = await entrypointLoader();
+    let entrypoint: Readonly<Entrypoint> | null;
+    try {
+      entrypoint = await entrypointLoader();
+    } catch (err) {
+      next(err);
+      return;
+    }
     if (!entrypoint) {
       next(new Error("Entrypoint not available"));
       return;
@@ -193,7 +223,11 @@ const clientHandler =
       entrypoint,
       enableCustomCSS,
       locale,
-      config: populateStaticConfig(staticConfig, req),
+      config: await populateStaticConfig(staticConfig, req, {
+        mongo,
+        config,
+        includeAuthOpenerOrigin,
+      }),
       rootURL,
     });
   };
@@ -217,10 +251,17 @@ const createEmbedBootstrapHandler: (
 
     const streamEntrypointLoader =
       manifestLoader.createEntrypointLoader("stream");
-    const entrypoint = await streamEntrypointLoader();
-    const defaultFontsCSSURL = (await manifestLoader.load())[
-      "assets/css/typography.css"
-    ]?.src;
+    let entrypoint: Readonly<Entrypoint> | null;
+    let defaultFontsCSSURL: string | undefined;
+    try {
+      entrypoint = await streamEntrypointLoader();
+      defaultFontsCSSURL = (await manifestLoader.load())[
+        "assets/css/typography.css"
+      ]?.src;
+    } catch (err) {
+      next(err);
+      return;
+    }
 
     if (!entrypoint) {
       next(new Error("Entrypoint not available"));
@@ -237,7 +278,7 @@ const createEmbedBootstrapHandler: (
       customFontsCSSURL: req.coral.tenant.customFontsCSSURL,
       defaultFontsCSSURL,
       disableDefaultFonts: Boolean(req.coral.tenant.disableDefaultFonts),
-      staticConfig: populateStaticConfig(staticConfig, req),
+      staticConfig: await populateStaticConfig(staticConfig, req),
     };
 
     res.json(data);
@@ -284,6 +325,7 @@ export async function mountClientRoutes(
       ...options,
       cacheDuration: false,
       disableFraming: true,
+      includeAuthOpenerOrigin: true,
       entrypointLoader: manifestLoader.createEntrypointLoader("auth"),
       templateVariables: { title: options.config.get("signin_window_title") },
     })

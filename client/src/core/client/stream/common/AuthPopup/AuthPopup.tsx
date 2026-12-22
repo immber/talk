@@ -1,7 +1,7 @@
 import React, { FunctionComponent, useCallback } from "react";
 import { graphql } from "react-relay";
 
-import { urls } from "coral-framework/helpers";
+import { buildEmbedAuthURL } from "coral-framework/helpers";
 import { AUTH_HANDOFF_PARAM } from "coral-framework/lib/auth/handoff";
 import { useCoralContext } from "coral-framework/lib/bootstrap";
 import { useLocal } from "coral-framework/lib/relay";
@@ -18,7 +18,7 @@ interface Props {
 }
 
 const AuthPopup: FunctionComponent<Props> = ({ withHandoff = false }) => {
-  const { rootURL } = useCoralContext();
+  const { rootURL, window: contextWindow } = useCoralContext();
   const [local, setLocal] = useLocal<AuthPopup_local>(graphql`
     fragment AuthPopup_local on Local {
       authPopup {
@@ -45,7 +45,11 @@ const AuthPopup: FunctionComponent<Props> = ({ withHandoff = false }) => {
 
   return (
     <Popup
-      href={`${rootURL}${urls.embed.auth}?view=${view}${handoff}`}
+      href={`${buildEmbedAuthURL(
+        rootURL,
+        view,
+        contextWindow.location.origin
+      )}${handoff}`}
       title="Coral Auth"
       open={open}
       focus={focus}

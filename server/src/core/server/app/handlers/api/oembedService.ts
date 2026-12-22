@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import nunjucks from "nunjucks";
 
 import {
+  canEmbedComment,
   getCommentEmbedCreatedAtFormatter,
   getCommentEmbedCSS,
   getCommentEmbedData,
@@ -13,6 +14,7 @@ import {
 import { validate } from "coral-server/app/request/body";
 import { constructTenantURL } from "coral-server/app/url";
 import {
+  Comment,
   retrieveComment,
   updateCommentEmbeddedAt,
 } from "coral-server/models/comment";
@@ -37,31 +39,19 @@ export const oembedProviderHandler = ({
   return async (req, res, next) => {
     const { tenant } = req.coral;
 
-    const bundle = i18n.getBundle(tenant.locale);
-    const replyMessage = translate(
-      bundle,
-      "Reply",
-      "comments-replyButton-reply"
-    );
-    const goToConversationMessage = translate(
-      bundle,
-      "Go to conversation",
-      "featured-gotoConversation"
-    );
-
-    const {
-      customFontsCSSURL,
-      customCSSURL,
-      staticURI,
-      streamCSS,
-      defaultFontsCSS,
-    } = await getCommentEmbedCSS(tenant, { config });
-
-    const formatter = getCommentEmbedCreatedAtFormatter(tenant);
-
-    const tenantURL = constructTenantURL(config, tenant);
-
     try {
+      const bundle = i18n.getBundle(tenant.locale);
+      const replyMessage = translate(
+        bundle,
+        "Reply",
+        "comments-replyButton-reply"
+      );
+      const goToConversationMessage = translate(
+        bundle,
+        "Go to conversation",
+        "featured-gotoConversation"
+      );
+
       const {
         url,
         allowReplies,
@@ -80,25 +70,36 @@ export const oembedProviderHandler = ({
         return;
       }
 
+      const urlToParse = new URL(url);
+      const commentID = urlToParse.searchParams.get("commentID");
+      let comment: Readonly<Comment> | null = null;
+      if (commentID) {
+        comment = await retrieveComment(mongo.comments(), tenant.id, commentID);
+
+        if (!canEmbedComment(comment)) {
+          res.sendStatus(404);
+          return;
+        }
+      }
+
+      const {
+        customFontsCSSURL,
+        customCSSURL,
+        staticURI,
+        streamCSS,
+        defaultFontsCSS,
+      } = await getCommentEmbedCSS(tenant, { config });
+
+      const formatter = getCommentEmbedCreatedAtFormatter(tenant);
+
+      const tenantURL = constructTenantURL(config, tenant);
+
       // default to including reply/go to conversation interactions if no query param provided
       const includeReplies = allowReplies
         ? allowReplies === "true"
         : tenant.embeddedComments?.allowReplies;
 
-      const urlToParse = new URL(url);
-      const commentID = urlToParse.searchParams.get("commentID");
-      if (commentID) {
-        const comment = await retrieveComment(
-          mongo.comments(),
-          tenant.id,
-          commentID
-        );
-
-        if (!comment) {
-          res.sendStatus(404);
-          return;
-        }
-
+      if (comment && commentID) {
         const story = await retrieveStory(mongo, tenant.id, comment.storyID);
         const commentPermalinkURL = `${story?.url}?commentID=${commentID}`;
 

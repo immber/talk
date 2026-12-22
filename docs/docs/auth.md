@@ -49,7 +49,7 @@ Like Google & Facebook, users are matched by their ATproto account, not by email
 
 Signing out of Coral also ends the user's session with their authorization server, so the next sign in starts a new authorization.
 
-Coral must run with `--no-experimental-fetch`, which the Docker image sets in `NODE_OPTIONS`. If your deployment sets its own `NODE_OPTIONS`, include `--openssl-legacy-provider --no-experimental-fetch` in it, otherwise Coral can't resolve handles. Redis must support pub/sub, which Coral uses to pass the sign in back to the comment stream.
+Sign in uses Node's built-in `fetch`. If your deployment sets its own `NODE_OPTIONS`, make sure it doesn't include `--no-experimental-fetch`, otherwise Coral can't resolve handles. Redis must support pub/sub, which Coral uses to pass the sign in back to the comment stream.
 
 ## Commenter Account Management Features
 

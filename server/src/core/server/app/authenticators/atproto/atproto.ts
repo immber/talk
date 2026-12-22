@@ -4,7 +4,6 @@ import type {
   OAuthSession,
 } from "@atproto/oauth-client-node";
 import { Response } from "express";
-import { fetch as undiciFetch } from "undici";
 import { URL } from "url";
 
 import { DEFAULT_SESSION_DURATION } from "coral-common/common/lib/constants";
@@ -37,7 +36,6 @@ import { GQLUSER_ROLE } from "coral-server/graph/schema/__generated__/types";
 
 import { redirectWithHash } from "../oauth2";
 import { StateData, storeState, verifyState } from "../oauth2/state";
-import { installFetchClasses } from "./globals";
 import {
   createRequestLock,
   createSessionStore,
@@ -130,14 +128,12 @@ export class AtprotoAuthenticator {
   }
 
   private async createClient(req: Request) {
-    // The library needs these classes to exist before it is loaded, so it is
-    // imported here, after they've been installed.
-    installFetchClasses();
+    // Imported here so it's only loaded when atproto is used. It uses Node's
+    // built-in fetch, so Coral can't run with `--no-experimental-fetch`.
     const lib = await import("@atproto/oauth-client-node");
 
     return new lib.NodeOAuthClient({
       clientMetadata: this.clientMetadata(req),
-      fetch: undiciFetch as unknown as typeof globalThis.fetch,
       stateStore: createStateStore(this.redis, this.tenant.id),
       sessionStore: createSessionStore(
         this.redis,

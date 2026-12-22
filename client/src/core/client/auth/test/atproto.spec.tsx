@@ -31,14 +31,16 @@ const atprotoSettings = pureMerge(settings, {
  * window.location.href, which jsdom can't do, so the containers get a window
  * whose location is a plain object.
  */
-function createFakeLocationWindow() {
+function createFakeLocationWindow(
+  overrides: { search?: string; opener?: unknown } = {}
+) {
   // eslint-disable-next-line no-restricted-globals
   const real = window.location;
   const location = {
     href: real.href,
     origin: real.origin,
     pathname: "/embed/auth",
-    search: real.search,
+    search: overrides.search ?? real.search,
     hash: real.hash,
   };
   // eslint-disable-next-line no-restricted-globals
@@ -46,6 +48,9 @@ function createFakeLocationWindow() {
     get(target, key) {
       if (key === "location") {
         return location;
+      }
+      if (key === "opener") {
+        return overrides.opener ?? null;
       }
       const value = Reflect.get(target, key);
       return typeof value === "function" ? value.bind(target) : value;
@@ -55,7 +60,13 @@ function createFakeLocationWindow() {
   return { window: proxy, location };
 }
 
-function renderView(view: "SIGN_IN" | "SIGN_UP") {
+interface RenderOptions {
+  search?: string;
+  opener?: unknown;
+  openerOrigin?: string;
+}
+
+function renderView(view: "SIGN_IN" | "SIGN_UP", options: RenderOptions = {}) {
   const { context } = createContext({
     resolvers: createResolversStub<GQLResolver>({
       Query: {
@@ -67,11 +78,20 @@ function renderView(view: "SIGN_IN" | "SIGN_UP") {
     },
   });
 
-  const fake = createFakeLocationWindow();
+  if (options.openerOrigin) {
+    // initLocalState stores this once the server has validated it.
+    void context.sessionStorage.setItem(
+      "authOpenerOrigin",
+      options.openerOrigin
+    );
+  }
+  const sendStub = sinon.stub(context.postMessage, "send");
+
+  const fake = createFakeLocationWindow(options);
   const renderContext: CoralContext = { ...context, window: fake.window };
   customRenderAppWithContext(renderContext);
 
-  return { context: renderContext, location: fake.location };
+  return { context: renderContext, location: fake.location, sendStub };
 }
 
 // postAtprotoApiAuth uses the global fetch.
@@ -179,5 +199,56 @@ describe.each([
 
     await screen.findByText("Sign in failed, please try again.");
     expect(location.href).toBe(before);
+  });
+
+  it("sends the handoff ID it created only to the validated opener origin", async () => {
+    const authorizeURL = "https://bsky.social/oauth/authorize?request_uri=y";
+    fetchStub.resolves(jsonResponse(200, { url: authorizeURL }));
+    const opener = {};
+    const { context, location, sendStub } = renderView(view, {
+      opener,
+      openerOrigin: "https://publisher.example",
+    });
+    await submitHandle(button, "alice.bsky.social");
+    await waitFor(() => expect(location.href).toBe(authorizeURL));
+
+    const { handoff } = JSON.parse(fetchStub.firstCall.args[1].body as string);
+    expect(handoff).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await context.sessionStorage.getItem("authHandoff")).toBe(handoff);
+    expect(sendStub.args).toEqual([
+      ["authHandoffStarted", handoff, opener, "https://publisher.example"],
+    ]);
+  });
+
+  it("ignores a handoff ID from the URL", async () => {
+    const attackerID = "A".repeat(43);
+    const authorizeURL = "https://bsky.social/oauth/authorize?request_uri=y";
+    fetchStub.resolves(jsonResponse(200, { url: authorizeURL }));
+    const { context, location } = renderView(view, {
+      search: `?handoff=${attackerID}`,
+      opener: {},
+      openerOrigin: "https://publisher.example",
+    });
+    await submitHandle(button, "alice.bsky.social");
+    await waitFor(() => expect(location.href).toBe(authorizeURL));
+
+    const { handoff } = JSON.parse(fetchStub.firstCall.args[1].body as string);
+    expect(handoff).not.toBe(attackerID);
+    expect(await context.sessionStorage.getItem("authHandoff")).not.toBe(
+      attackerID
+    );
+  });
+
+  it("doesn't start a handoff when the opener origin wasn't validated", async () => {
+    const authorizeURL = "https://bsky.social/oauth/authorize?request_uri=y";
+    fetchStub.resolves(jsonResponse(200, { url: authorizeURL }));
+    const { location, sendStub } = renderView(view, { opener: {} });
+    await submitHandle(button, "alice.bsky.social");
+    await waitFor(() => expect(location.href).toBe(authorizeURL));
+
+    expect(
+      JSON.parse(fetchStub.firstCall.args[1].body as string)
+    ).not.toHaveProperty("handoff");
+    expect(sendStub.called).toBe(false);
   });
 });

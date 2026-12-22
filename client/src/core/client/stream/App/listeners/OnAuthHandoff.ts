@@ -1,5 +1,4 @@
-import { FunctionComponent, useEffect, useRef } from "react";
-import { graphql } from "react-relay";
+import { FunctionComponent, useEffect } from "react";
 
 import isLoggedIn from "coral-framework/helpers/isLoggedIn";
 import {
@@ -7,11 +6,9 @@ import {
   waitForAuthHandoff,
 } from "coral-framework/lib/auth/handoff";
 import { useCoralContext } from "coral-framework/lib/bootstrap";
-import { useLocal, useMutation } from "coral-framework/lib/relay";
+import { useMutation } from "coral-framework/lib/relay";
 import { SetAccessTokenMutation } from "coral-framework/mutations";
 import { SignedInEvent } from "coral-stream/events";
-
-import { OnAuthHandoffLocal } from "coral-stream/__generated__/OnAuthHandoffLocal.graphql";
 
 /**
  * OnAuthHandoff picks up the access token from a sign in popup that lost
@@ -24,33 +21,20 @@ import { OnAuthHandoffLocal } from "coral-stream/__generated__/OnAuthHandoffLoca
  * level so it keeps waiting however the rest of the stream re-renders.
  */
 const OnAuthHandoff: FunctionComponent = () => {
-  const { rest, postMessage, eventEmitter, relayEnvironment } =
+  const { rest, rootURL, window, postMessage, eventEmitter, relayEnvironment } =
     useCoralContext();
   const setAccessToken = useMutation(SetAccessTokenMutation);
-  const [
-    {
-      authPopup: { handoffID },
-    },
-  ] = useLocal<OnAuthHandoffLocal>(graphql`
-    fragment OnAuthHandoffLocal on Local {
-      authPopup {
-        handoffID
-      }
-    }
-  `);
-
-  // Keep the latest ID readable from the message listener.
-  const currentID = useRef(handoffID);
-  currentID.current = handoffID;
 
   useEffect(() => {
+    const coralOrigin = new URL(rootURL, window.location.href).origin;
     let stopWaiting: (() => void) | null = null;
 
     const stopListening = postMessage.on(
       AUTH_HANDOFF_STARTED,
-      (id: unknown) => {
-        // Only wait for the popup this page opened, never an ID from elsewhere.
-        if (typeof id !== "string" || id !== currentID.current) {
+      (id: unknown, _name, event) => {
+        // Only accept an ID from Coral's own popup. Any other site could send
+        // one that signs this user in to someone else's account.
+        if (typeof id !== "string" || !id || event.origin !== coralOrigin) {
           return;
         }
         if (isLoggedIn(relayEnvironment)) {
@@ -73,7 +57,15 @@ const OnAuthHandoff: FunctionComponent = () => {
         stopWaiting();
       }
     };
-  }, [postMessage, rest, setAccessToken, eventEmitter, relayEnvironment]);
+  }, [
+    postMessage,
+    rest,
+    rootURL,
+    window,
+    setAccessToken,
+    eventEmitter,
+    relayEnvironment,
+  ]);
 
   return null;
 };

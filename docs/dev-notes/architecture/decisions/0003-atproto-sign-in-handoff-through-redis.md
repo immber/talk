@@ -44,15 +44,16 @@ them to reach the stream either. The token has to go through Coral's server.
 
 A single held request, woken through Redis pub/sub.
 
-1. When the stream opens the sign in popup, it creates a random handoff ID
-   (32 bytes, base64url) and adds it to the popup's URL. This only happens when
-   atproto sign in is enabled for the stream. The popup keeps the ID in
-   `sessionStorage`, which survives the trip to the authorization server.
-2. When the user submits their handle, the sign in request carries the ID and
-   the server marks it pending. Just before leaving for the authorization
-   server, while it can still reach the stream, the popup tells the stream with
-   `postMessage`.
-3. The stream accepts that message only for the ID it created, then makes one
+1. When the user submits their handle, the popup creates a random handoff ID
+   (32 bytes, base64url) and keeps it in `sessionStorage`, which survives the
+   trip to the authorization server. The sign in request carries the ID and the
+   server marks it pending.
+2. Just before leaving for the authorization server, while it can still reach
+   the stream, the popup sends the stream the ID with `postMessage`. The target
+   is the opener origin the server validated, the same one the access token is
+   posted to, so the browser won't deliver it to any other site. Without a
+   validated origin there is no handoff.
+3. The stream accepts that message only from Coral's own origin, then makes one
    `GET /api/auth/handoff/:id`. The server answers `404` for an ID that isn't
    pending. Otherwise it holds the request open, subscribed to that ID's
    channel, for up to 2 minutes. It answers `204` if nothing arrives, and the
@@ -63,6 +64,10 @@ A single held request, woken through Redis pub/sub.
    `POST /api/auth/handoff` once the user has completed their account (for
    example chosen a username). The held request reads and deletes the token,
    and returns it to the stream.
+
+The stream used to create the ID and pass it in the popup's URL. That let any
+site open the popup with an ID of its own and pick up the token of a user who
+signed in there, so the ID must never come from the URL.
 
 Polling was rejected because it made hundreds of requests per popup.
 Subscriptions don't work where live updates are disabled. Keying by handle
@@ -92,7 +97,7 @@ minutes.
 - No requests are made unless a user starts an atproto sign in, and at most
   one request waits per sign in.
 - Works with any number of Coral instances, and with live updates disabled.
-- A token is only readable once, by the stream that created the ID, for 2
+- A token is only readable once, by the stream the popup sent the ID to, for 2
   minutes.
 
 ### Negative Consequences

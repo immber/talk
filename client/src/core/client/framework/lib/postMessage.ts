@@ -1,4 +1,8 @@
-type PostMessageHandler = (value: any, name: string) => void;
+type PostMessageHandler = (
+  value: any,
+  name: string,
+  event: MessageEvent
+) => void;
 
 /**
  * Wrapper around the HTML postMessage API.
@@ -61,7 +65,7 @@ export class PostMessageService {
       if (event.data.name !== name) {
         return;
       }
-      handler(event.data.value, event.data.name as string);
+      handler(event.data.value, event.data.name as string, event);
     };
     // Attach the listener to the target.
     this.window.addEventListener("message", listener);

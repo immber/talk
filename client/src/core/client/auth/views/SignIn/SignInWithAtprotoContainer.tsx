@@ -1,11 +1,12 @@
 import { isValidHandle } from "@atproto/syntax";
+import { readAuthOpenerOrigin } from "coral-auth/helpers/authOpenerOrigin";
 import { REDIRECT_TO_PARAM } from "coral-common/common/lib/constants";
 import SignInWithAtprotoForm, {
   SignInWithAtproto,
 } from "coral-framework/components/AtprotoLoginForm";
 import {
   announceAuthHandoff,
-  getAuthHandoffID,
+  startAuthHandoff,
 } from "coral-framework/lib/auth/handoff";
 import { useCoralContext } from "coral-framework/lib/bootstrap";
 import { withFragmentContainer } from "coral-framework/lib/relay";
@@ -35,16 +36,23 @@ const SignInWithAtprotoContainer: FunctionComponent<Props> = ({ auth }) => {
         const handle = input.handle;
         const validHandle = isValidHandle(handle);
         if (validHandle) {
+          const openerOrigin = await readAuthOpenerOrigin(sessionStorage);
+          const handoff = await startAuthHandoff(
+            window,
+            sessionStorage,
+            openerOrigin
+          );
           return await postAtprotoApiAuth(
             {
               ...(input as AtprotoHandleInput),
-              handoff: await getAuthHandoffID(window, sessionStorage),
+              handoff,
             },
             authPath,
             window,
             // Lets the page wait for this popup's token, as the sign in page
             // may cut this popup off from it (see the auth handoff).
-            () => announceAuthHandoff(window, postMessage, sessionStorage)
+            () =>
+              announceAuthHandoff(window, postMessage, handoff, openerOrigin)
           );
         } else {
           return { [FORM_ERROR]: "Invalid handle" };

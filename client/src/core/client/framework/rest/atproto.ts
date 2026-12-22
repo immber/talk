@@ -17,7 +17,7 @@ export default async function postAtprotoApiAuth(
   input: AtprotoHandleInput,
   authPath: string,
   window: Window,
-  beforeRedirect?: () => Promise<void>
+  beforeRedirect?: () => void
 ) {
   let resp: Response;
   try {
@@ -61,7 +61,7 @@ export default async function postAtprotoApiAuth(
   }
 
   if (beforeRedirect) {
-    await beforeRedirect();
+    beforeRedirect();
   }
 
   // Leave the page for the user's authorization server.

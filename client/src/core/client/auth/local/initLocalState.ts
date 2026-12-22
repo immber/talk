@@ -4,7 +4,6 @@ import { persistAuthOpenerOrigin } from "coral-auth/helpers/authOpenerOrigin";
 import { parseQuery } from "coral-common/common/lib/utils";
 import { getParamsFromHashAndClearIt } from "coral-framework/helpers";
 import { parseAccessToken } from "coral-framework/lib/auth";
-import { rememberAuthHandoffID } from "coral-framework/lib/auth/handoff";
 import { InitLocalState } from "coral-framework/lib/bootstrap/createManaged";
 import { initLocalBaseState, LOCAL_ID } from "coral-framework/lib/relay";
 
@@ -18,9 +17,6 @@ const initLocalState: InitLocalState = async ({
   staticConfig,
   ...rest
 }) => {
-  // Keep the handoff ID from the URL before the popup navigates away to sign in.
-  await rememberAuthHandoffID(context.window, context.sessionStorage);
-
   const { error = null, accessToken = null } = getParamsFromHashAndClearIt(
     context.window
   );

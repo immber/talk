@@ -15,10 +15,11 @@ import { RequestHandler, TenantCoralRequest } from "coral-server/types/express";
  * popup has lost `window.opener`, which happens when a sign in page it visited
  * sends `Cross-Origin-Opener-Policy: same-origin` (bsky.social does).
  *
- * The page creates a random ID and gives it to the popup. The popup sends it
- * with the request that starts sign in, which marks it pending here. When the
- * popup is about to leave for the sign in page, it tells the page, which then
- * makes a single request that waits here until the popup stores its token
+ * The popup creates a random ID and sends it with the request that starts sign
+ * in, which marks it pending here. When the popup is about to leave for the
+ * sign in page, it sends the ID to the page, only if the page is on the opener
+ * origin that was validated (see resolveAuthOpenerOrigin). The page then makes
+ * a single request that waits here until the popup stores its token
  * under the ID (or a time limit passes). Only a pending ID can be waited on,
  * so a wait can't be opened without starting a sign in. The ID is only known
  * to the two of them, a token can be stored under it once, and it can be
